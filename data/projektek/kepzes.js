@@ -1,107 +1,548 @@
 (() => {
-  const ka=window.KA, P=ka.programs;
-  ka.lessonAliases={};
-  const projects=ka.projektSorok.map(([title,goal,fields,formula,unit,trial])=>{
-    const vars=fields.split(',').map(pair=>{const [name,n]=pair.split('=');return [name,Number(n)]});
-    const [test,expected]=trial.split(',').map(Number);
-    // Kiértékelés kizárólag a leírófájl aritmetikai nyelvén.
-    function calc(values){
-      const tokens=formula.match(/[a-z_][a-z_0-9]*|\d+(?:\.\d+)?|[()+*,/\-]/g);
-      let pos=0;
-      function term(){
-        const t=tokens[pos++];
-        if(t==='('){const n=expr();pos++;return n;}
-        if(t in values)return values[t];
-        if(['min','max','ceil','floor'].includes(t)){
-          pos++;const args=[expr()];while(tokens[pos]===','){pos++;args.push(expr())}pos++;return Math[t](...args);
-        }
-        return Number(t);
-      }
-      function product(){let n=term();while(['*','/'].includes(tokens[pos])){const op=tokens[pos++],v=term();n=op==='*'?n*v:n/v}return n}
-      function expr(){let n=product();while(['+','-'].includes(tokens[pos])){const op=tokens[pos++],v=product();n=op==='+'?n+v:n-v}return n}
-      return expr();
+  const ka = window.KA;
+  const levels = ['Kezdő', 'Középhaladó', 'Haladó'];
+  ka.lessonAliases = {};
+  ka.practice = {};
+  const topics = {
+  "alapok": [
+    {
+      "title": "Érték és mértékegység",
+      "intro": "Az érték jelentését a mértékegység is meghatározza. Egy időtartam tárolásánál a változó neve jelezheti, hogy a szám percet vagy másodpercet jelent.",
+      "code": "mp = perc * 60",
+      "note": "A szorzás egységet vált. Két perc így 120 másodpercként kerülhet az időzítőbe."
+    },
+    {
+      "title": "Előfeltétel és eredmény",
+      "intro": "Egy művelet szerződése leírja, milyen adatra működik és mit ad vissza. Az átlag például csak legalább egy mérésre értelmezett.",
+      "code": "átlag = összeg / darabszám",
+      "note": "Pozitív darabszám mellett az osztás értelmezett. Üres bemenethez a hívónak külön viselkedésre van szüksége."
+    },
+    {
+      "title": "Ciklusinvariáns",
+      "intro": "Az invariáns minden ismétlés határán igaz állítás. Segít megérteni, hogy egy ciklus részleges eredménye pontosan mely elemeket tartalmazza.",
+      "code": "összeg = összeg + következő_érték",
+      "note": "Nulláról indulva az összeg minden lépés után a már feldolgozott elemek összege. A ciklus végén ez az egész sorozatra igaz."
     }
-    const values=Object.fromEntries(vars),result=calc(values);
-    if(!Number.isFinite(result)||Math.abs(calc({...values,[vars[0][0]]:test})-expected)>1e-6)throw Error(title);
-    return {title,goal,vars,formula,unit,test,expected,result:Number(result.toFixed(6))};
-  });
-  const symbols={js:['Math.min','Math.max','Math.ceil','Math.floor'],py:['min','max','math.ceil','math.floor'],cs:['Math.Min','Math.Max','Math.Ceiling','Math.Floor'],java:['Math.min','Math.max','Math.ceil','Math.floor'],c:['fmin','fmax','ceil','floor'],sql:['LEAST','GREATEST','CEILING','FLOOR']};
-  const expr=(p,lang)=>p.formula.replace(/\b(min|max|ceil|floor)\b/g,m=>symbols[lang][['min','max','ceil','floor'].indexOf(m)]);
-  const attrs=s=>s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
-  function webProject(p,slug){
-    const {vars,title,unit}=p;
-    const inputs=vars.map(([k,n])=>'<label>'+k.replaceAll('_',' ')+' <input required type="number" step="any" name="'+k+'" value="'+n+'"></label>').join('\n');
-    const style='body { max-width: 44rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui; }\nform { display: grid; gap: .7rem; }\nlabel { display: flex; justify-content: space-between; gap: 1rem; }\noutput { font-weight: bold; }';
-    const read=vars.map(([k])=>'  const '+k+' = Number(data.get("'+k+'"));').join('\n');
-    const logic='const form = document.querySelector("form");\nfunction frissit() {\n  if (!form.reportValidity()) return;\n  const data = new FormData(form);\n'+read+'\n  const n = '+expr(p,'js')+';\n  form.querySelector("output").textContent = Number.isFinite(n) ? n.toLocaleString("hu-HU", { maximumFractionDigits: 6 }) + " '+unit+'" : "Ellenőrizd a bemenetet.";\n}\nform.addEventListener("submit", e => { e.preventDefault(); frissit(); });\nfrissit();';
-    if(['react','jsx'].includes(slug)){
-      const fields=vars.map(([k,n])=>'      <label>'+k.replaceAll('_',' ')+' <input name="'+k+'" type="number" step="any" required defaultValue={'+n+'} /></label>').join('\n');
-      return P.react('import { useState } from "react";\nexport default function App() {\n  const [eredmeny, mutat] = useState("'+p.result+' '+unit+'");\n  function szamol(e) {\n    e.preventDefault();\n    const data = new FormData(e.currentTarget);\n'+read+'\n    const n = '+expr(p,'js')+';\n    mutat(Number.isFinite(n) ? n.toLocaleString("hu-HU") + " '+unit+'" : "Hibás adat");\n  }\n  return <main><h1>'+title+'</h1><p>'+p.goal+'</p><form onSubmit={szamol}>\n'+fields+'\n      <button>Számítás</button> <output>{eredmeny}</output>\n  </form></main>;\n}');
+  ],
+  "html": [
+    {
+      "title": "Az oldal nyelve",
+      "intro": "A lang attribútumból a felolvasó megtudja, milyen kiejtési szabályt használjon. A gyökérelemen megadott nyelvet a gyermekelemek öröklik.",
+      "code": "<html lang=\"hu\">",
+      "note": "A magyar oldalon belül egy angol idézet saját lang=\"en\" attribútumot kaphat."
+    },
+    {
+      "title": "Űrlapmező címkézése",
+      "intro": "A label for attribútuma egy mező egyedi id értékére mutat. A címke a mező nevét akkor is megadja, amikor már van benne szöveg.",
+      "code": "<label for=\"varos\">Város</label><input id=\"varos\" name=\"varos\">",
+      "note": "A címkére kattintva a mező fókuszt kap. A beküldött adat kulcsát a name adja."
+    },
+    {
+      "title": "Reszponzív képforrások",
+      "intro": "A srcset képfájlokat és azok tényleges szélességét társítja. A sizes azt írja le, mekkora helyet fog kapni a kép az elrendezésben.",
+      "code": "<img src=\"kis.jpg\" srcset=\"kis.jpg 400w, nagy.jpg 800w\" sizes=\"50vw\" alt=\"A műhely bejárata\">",
+      "note": "A böngésző a kijelző pixelsűrűségét is figyelembe veszi, amikor forrást választ."
     }
-    if(slug==='wpf'){
-      const panel='<StackPanel Margin="20"><TextBlock Text="'+attrs(title)+'" FontSize="18"/>\n'+vars.map(([k,n])=>'<TextBlock Text="'+k+'"/><TextBox x:Name="F_'+k+'" Text="'+n+'"/>').join('\n')+'\n<Button Click="Szamol" Content="Számítás"/><TextBlock x:Name="Eredmeny"/></StackPanel>';
-      const proj=P.cs('<ScrollViewer>'+panel+'</ScrollViewer>',true);
-      proj.files['MainWindow.xaml']=proj.files['MainWindow.xaml'].replace('<Window ','<Window x:Class="Pelda.MainWindow" ');
-      proj.files['MainWindow.xaml.cs']='using System;\nusing System.Globalization;\nusing System.Windows;\nnamespace Pelda;\npublic partial class MainWindow : Window {\n    public MainWindow() { InitializeComponent(); }\n    private void Szamol(object sender, RoutedEventArgs e) {\n'+vars.map(([k])=>'        if (!double.TryParse(F_'+k+'.Text.Replace(\',\', \'.\'), NumberStyles.Float, CultureInfo.InvariantCulture, out double '+k+')) { Eredmeny.Text = "Hibás mező: '+k+'"; return; }').join('\n')+'\n        double n = '+expr(p,'cs')+';\n        Eredmeny.Text = double.IsFinite(n) ? $"{n:0.######} '+unit+'" : "Hibás bemenet";\n    }\n}';
-      return proj;
+  ],
+  "css": [
+    {
+      "title": "Belméret és dobozméret",
+      "intro": "A padding a tartalom és a keret közötti hely. A box-sizing szabja meg, hogy a megadott szélesség ebbe a helybe beleértendő-e.",
+      "code": ".kartya { width: 20rem; padding: 1rem; box-sizing: border-box; }",
+      "note": "A kártya külső keretének szélessége 20rem marad. A margó ezen kívül helyezkedik el."
+    },
+    {
+      "title": "Rugalmas rácsoszlopok",
+      "intro": "Az auto-fit a rendelkezésre álló hely alapján osztja oszlopokra a rácsot. A minmax alsó korlátot és növekedési lehetőséget ad.",
+      "code": ".lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }",
+      "note": "A kártyák keskeny kijelzőn egy oszlopba kerülnek, szélesebb helyen megosztoznak a soron."
+    },
+    {
+      "title": "Komponensméret szerinti töréspont",
+      "intro": "Egy újrahasznált kártya oldalsávban és főhasábban más szélességet kaphat. A container query a kijelölt szülő méretét figyeli.",
+      "code": ".panel { container-type: inline-size; } @container (min-width: 32rem) { .kartya { display: flex; } }",
+      "note": "A panelen belüli kártya csak akkor vált vízszintes elrendezésre, ha maga a panel elég széles."
     }
-    return P.html(title,'<style>\n'+style+'\n</style>\n<h1>'+title+'</h1><p>'+p.goal+'</p>\n<form>\n'+inputs+'\n<button>Számítás</button><output aria-live="polite"></output>\n</form>\n<script>\n'+logic+'\n</script>');
+  ],
+  "javascript": [
+    {
+      "title": "Hiányzó érték alapértelmezése",
+      "intro": "A null és az undefined egy érték hiányát jelezheti. A nulla vagy az üres szöveg viszont érvényes felhasználói adat is lehet.",
+      "code": "const darab = beallitas.darab ?? 1;",
+      "note": "Ha a darab értéke nulla, az eredmény nulla marad. Hiányzó mezőnél az alapérték egy."
+    },
+    {
+      "title": "Események delegálása",
+      "intro": "A kattintás a belső elemtől a szülők felé terjed. A közös lista eseménykezelője a később hozzáadott sorok eseményeit is megkapja.",
+      "code": "const gomb = event.target.closest('button[data-id]');",
+      "note": "A kezelő így akkor is felismeri a gombot, ha annak ikonjára kattintottak. Találat hiányában a closest null értéket ad."
+    },
+    {
+      "title": "Megszakítható lekérés",
+      "intro": "A keresési találatok lekérése fölöslegessé válhat, amikor közben új keresés indul. Az AbortController jele a hozzá kötött kérés megszakítására szolgál.",
+      "code": "const kereses = fetch(url, { signal: vezerlo.signal });",
+      "note": "A vezérlő abort() hívása megszakíthatja a lekérést. A várakozó kódnak a megszakítás miatti elutasítást is kezelnie kell."
+    }
+  ],
+  "typescript": [
+    {
+      "title": "Unió típusú mező",
+      "intro": "A literáltípusok megadják egy állapot megengedett értékeit. Az elgépelések már a típusellenőrzésben feltűnnek.",
+      "code": "type Allapot = \"uj\" | \"kesz\";",
+      "note": "A fordító a két megadott szövegen kívüli értéket visszautasítja."
+    },
+    {
+      "title": "Típusszűkítés feltétellel",
+      "intro": "Az ismeretlen típusú érték használata előtt futási időben megvizsgálható. A typeof eredménye az ágon belül a fordító számára is információ.",
+      "code": "if (typeof adat === \"string\") adat.trim();",
+      "note": "A trim csak azon az ágon fut, amelyen az adat szöveg."
+    },
+    {
+      "title": "Típusfüggő mezőnév",
+      "intro": "A keyof az objektumtípus ismert kulcsait jelöli. Generikus függvénynél összeköti a kiválasztott kulcsot az adott objektummal.",
+      "code": "function mezo<T, K extends keyof T>(sor: T, kulcs: K) { return sor[kulcs]; }",
+      "note": "A visszatérési típus az adott mező típusa lesz, így egy számot tároló mező olvasása után számként folytatható a feldolgozás."
+    }
+  ],
+  "jsx": [
+    {
+      "title": "Szöveg és kifejezés",
+      "intro": "A kapcsos zárójel JavaScript-kifejezés értékét illeszti a jelölésbe. A körülötte álló egyszerű szöveg változatlanul jelenik meg.",
+      "code": "<p>Raktáron: {darab} db</p>",
+      "note": "Ha a darab értéke 3, a bekezdés szövege „Raktáron: 3 db”."
+    },
+    {
+      "title": "Feltételes tartalom null értékkel",
+      "intro": "Egy JSX-kifejezés null eredménye üres helyet jelent az elemfában. Ezzel a hiányzó állapot tudatosan megadható.",
+      "code": "{hiba ? <p role=\"alert\">{hiba}</p> : null}",
+      "note": "Hiba esetén megjelenik az üzenet. Üres hibaértéknél a bekezdés kimarad."
+    },
+    {
+      "title": "Testvérelemek azonosítása",
+      "intro": "A key segít összekötni a listaelem korábbi és új előfordulását. A tartós rekordazonosító rendezéskor is az adatnál marad.",
+      "code": "{sorok.map(s => <li key={s.id}>{s.nev}</li>)}",
+      "note": "A lista átrendezésekor a megjelenítő felismeri, melyik sor helye változott meg."
+    }
+  ],
+  "react": [
+    {
+      "title": "Adatátadás komponensnek",
+      "intro": "A szülő props formájában adja át az adatot. Ugyanaz a komponens így különböző rekordokkal is megjeleníthető.",
+      "code": "<ArCimke osszeg={1200} />",
+      "note": "A gyermek az osszeg mezőben számot kap. A megjelenítés módjáról maga az ArCimke dönt."
+    },
+    {
+      "title": "Állapotfrissítés az előző értékből",
+      "intro": "Az egymás után érkező frissítések sorba kerülhetnek. A frissítő függvény a sorban előtte álló eredményt kapja.",
+      "code": "setDarab(elozo => elozo + 1);",
+      "note": "Két ilyen frissítés kettővel növeli a darabszámot ugyanazon eseménykezelőn belül is."
+    },
+    {
+      "title": "Előfizetés élettartama",
+      "intro": "A külső adatforrás figyelését a komponens életciklusához kell kötni. Az effect visszatérési függvénye leállítja a korábbi figyelést.",
+      "code": "useEffect(() => { const leiratkozas = figyel(id); return leiratkozas; }, [id]);",
+      "note": "Az id változásakor React először lezárja a régi előfizetést. Eltávolításkor az utolsó előfizetést is lezárja."
+    }
+  ],
+  "python": [
+    {
+      "title": "Szelet és felső határ",
+      "intro": "A szelet kezdőindexe része az eredménynek, a záróindex már kívül esik rajta. A hiányzó kezdőindex nullát jelent.",
+      "code": "hetkoznapok = napok[:5]",
+      "note": "A hétfőtől induló hét első öt eleme kerül az új listába. Az eredeti lista megmarad."
+    },
+    {
+      "title": "Párosítás eltérő hosszúságnál",
+      "intro": "A zip egymás mellé rendeli két sorozat elemeit. A strict beállítás észrevehetővé teszi az eltérő hosszt.",
+      "code": "parok = list(zip(nevek, pontok, strict=True))",
+      "note": "Python 3.10-től a feldolgozás ValueError kivételt ad, ha egy névhez hiányzik a pontszám vagy fordítva."
+    },
+    {
+      "title": "Lusta adatfeldolgozás",
+      "intro": "A generátorkifejezés csak kérésre állítja elő a következő elemet. Így nagy fájlt is összegezhetsz külön eredménylista felépítése nélkül.",
+      "code": "osszeg = sum(int(sor) for sor in fajl if sor.strip())",
+      "note": "Az üres sorok kimaradnak. Az összegzés egyszer járja végig a megnyitott fájlt."
+    }
+  ],
+  "php": [
+    {
+      "title": "Űrlapmező hiánya",
+      "intro": "Az opcionális mező kimaradhat a beküldött adatokból. A null-egyesítő operátor alapértékkel egészíti ki a hiányzó adatot.",
+      "code": "$nev = $_POST['nev'] ?? '';",
+      "note": "A mező meglétét és a tartalom helyességét külön érdemes kezelni. Az üres név már ellenőrizhető érték."
+    },
+    {
+      "title": "Érték szerinti tömbszűrés",
+      "intro": "Az array_filter megtartja a feltételnek megfelelő elemeket és az eredeti kulcsaikat. Ezt a későbbi feldolgozásnál figyelembe kell venni.",
+      "code": "$elerheto = array_filter($keszlet, fn($db) => $db > 0);",
+      "note": "Cikkszámmal kulcsolt tömbnél a pozitív darabszám továbbra is a hozzá tartozó cikkszámmal érhető el."
+    },
+    {
+      "title": "Kivételek és felszabadítás",
+      "intro": "A finally ág a try blokk elhagyásakor fut le. Megnyitott erőforrás lezárását így hiba esetén is ugyanott kezelheted.",
+      "code": "try { feldolgoz($fajl); } finally { fclose($fajl); }",
+      "note": "A már megnyitott fájlt a feldolgozás után bezárja, akkor is, ha a feldolgoz függvény kivételt dob."
+    }
+  ],
+  "csharp": [
+    {
+      "title": "Opcionális egész szám",
+      "intro": "Az int? olyan egész szám, amelynek még hiányozhat az értéke. Ez például egy befejezetlen mérésnél különbözteti meg a hiányt a nullától.",
+      "code": "int? meres = null;",
+      "note": "A meres.HasValue megmutatja, érkezett-e adat. A nulla érvényes mérésként megőrizhető."
+    },
+    {
+      "title": "Rendezési kulcs kiválasztása",
+      "intro": "Az OrderBy a megadott kulcs alapján rendezi az elemeket. Az eredeti gyűjtemény sorrendjét megőrzi.",
+      "code": "var sorrend = termekek.OrderBy(t => t.Ar).ThenBy(t => t.Nev);",
+      "note": "Azonos árnál a név dönt. A lekérdezés bejáráskor állítja elő a rendezett elemeket."
+    },
+    {
+      "title": "Aszinkron művelet lemondása",
+      "intro": "A CancellationToken a hívó leállítási szándékát viszi tovább. A hosszabb művelet az őt támogató függvényeknek is átadhatja.",
+      "code": "await Task.Delay(1000, token);",
+      "note": "A várakozás a határidő előtt befejeződhet lemondással. A hívó ezt meg tudja különböztetni a sikeres befejezéstől."
+    }
+  ],
+  "console": [
+    {
+      "title": "Bemeneti folyam vége",
+      "intro": "A ReadLine null értéke a bemenet végét jelenti. Az üres sor viszont beolvasott, nulla hosszúságú szöveg.",
+      "code": "string? sor = Console.ReadLine();",
+      "note": "Fájlból átirányított adatnál a null jelzi, mikor fejeződjön be a sorok olvasása."
+    },
+    {
+      "title": "Hibakimenet elkülönítése",
+      "intro": "A konzolprogram rendes kimenete és diagnosztikai kimenete külön adatfolyam. A géppel feldolgozható eredmény így tiszta marad.",
+      "code": "Console.Error.WriteLine(\"Hiányzó fájlnév\");",
+      "note": "Ha az eredményt fájlba irányítják, a hibajelzés ettől még megjelenhet a terminálon."
+    },
+    {
+      "title": "Kilépési állapot",
+      "intro": "A kilépési kódot a programot indító folyamat olvassa. A nulla általában sikert, a többi kód a programban dokumentált hibát jelez.",
+      "code": "Environment.ExitCode = 2;",
+      "note": "A környező parancsfájl a szöveges üzenet nyelvétől függetlenül dönthet az újrapróbálásról."
+    }
+  ],
+  "wpf": [
+    {
+      "title": "Automatikus sormagasság",
+      "intro": "A Grid külön méretezi a sorait. Az Auto a tartalom helyigényét követi, a csillagos méret a megmaradt hely egy részét kapja.",
+      "code": "<RowDefinition Height=\"Auto\" />",
+      "note": "Egy eszköztár sora a feliratok méretéhez igazodhat, miközben a lista kitölti az ablak többi részét."
+    },
+    {
+      "title": "Kétirányú adatkötés",
+      "intro": "A TwoWay kötésben a nézet változásai visszaírhatók az adatforrásba. Az UpdateSourceTrigger választja meg a visszaírás idejét.",
+      "code": "<TextBox Text=\"{Binding Nev, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}\" />",
+      "note": "Gépelés közben a Nev tulajdonság frissül, így a nézetmodell az aktuális szöveget ellenőrizheti."
+    },
+    {
+      "title": "Hosszú listák virtualizálása",
+      "intro": "A látható sorokhoz létrehozott vezérlők újrahasználhatók görgetéskor. Nagy listánál ez csökkenti a vizuális elemek létrehozását.",
+      "code": "<ListBox ItemsSource=\"{Binding Sorok}\" VirtualizingPanel.VirtualizationMode=\"Recycling\" />",
+      "note": "A vezérlők újrahasználata miatt egy sor tartós állapotának az adatmodellben van a helye."
+    }
+  ],
+  "security": [
+    {
+      "title": "Adatok osztályozása",
+      "intro": "Egy alkalmazás eltérő célból kezel nyilvános címeket és belső azonosítókat. A besorolás segít meghatározni, melyik mező kerülhet a naplóba.",
+      "code": "naplómezők = [időpont, eseménytípus, kérésazonosító]",
+      "note": "A hibakereséshez a kérés eseményei összekapcsolhatók a jelszó vagy a munkamenet-adatok rögzítése nélkül."
+    },
+    {
+      "title": "Szerepkör és művelet",
+      "intro": "A jogosultsági mátrix külön sorban kezeli a szereplőket és külön oszlopban a műveleteket. Ez láthatóvá teszi, hol szükséges jóváhagyás.",
+      "code": "olvasó → megtekintés; szerkesztő → módosítás",
+      "note": "A szerveren a kért műveletet és az érintett rekordot együtt kell ellenőrizni."
+    },
+    {
+      "title": "Visszaállítási célok",
+      "intro": "Az RPO a még elfogadható adatvesztés időablaka. Az RTO a szolgáltatás helyreállítására rendelkezésre álló idő.",
+      "code": "RPO = 15 perc; RTO = 2 óra",
+      "note": "A mentések gyakorisága az első célhoz kapcsolódik, az időre végrehajtott próba a másodikról ad visszajelzést."
+    }
+  ],
+  "terminal": [
+    {
+      "title": "Idézőjelek a fájlneveknél",
+      "intro": "A Bash a szóközt elválasztóként értelmezheti. A változó kettős idézőjelezésével a fájlnév egyetlen argumentum marad.",
+      "code": "wc -l \"mai naplo.txt\"",
+      "note": "A wc egy fájl sorait számolja meg akkor is, ha a fájlnév két szóból áll."
+    },
+    {
+      "title": "Szabványos bemenet átirányítása",
+      "intro": "A kisebb-jel egy fájlt kapcsol a parancs szabványos bemenetére. Ez jól használható olyan eszközöknél, amelyek egyébként begépelt adatot várnak.",
+      "code": "sort < nevek.txt",
+      "note": "A sort a fájl sorait olvassa, a rendezett eredmény pedig a szabványos kimenetre kerül."
+    },
+    {
+      "title": "Csővezeték hibajelzése",
+      "intro": "Bash alatt alapértelmezésben a csővezeték utolsó parancsa adja a kilépési állapotot. A pipefail korábbi lépések hibáját is észlelhetővé teszi.",
+      "code": "set -o pipefail",
+      "note": "Ha az olvasás elbukik, egy sikeresen befejezett utófeldolgozó sem rejti el a lánc hibáját."
+    }
+  ],
+  "nodejs": [
+    {
+      "title": "A szerver portja konfigurációból",
+      "intro": "A process.env mezői szövegként érkeznek. Egy hiányzó porthoz adható alapérték, a megadott értéket átalakítás után ellenőrizni kell.",
+      "code": "const port = Number(process.env.PORT ?? \"3000\");",
+      "note": "A szerver indítása előtt egész szám és érvényes porttartomány vizsgálatával különíthető el a hibás konfiguráció."
+    },
+    {
+      "title": "URL és lekérdezési paraméter",
+      "intro": "A Node HTTP-kérés útvonala relatív lehet. Az URL konstruktor egy alapcímmel együtt képes különválasztani az útvonalat és a keresési mezőket.",
+      "code": "const oldal = new URL(req.url, \"http://localhost\").searchParams.get(\"oldal\");",
+      "note": "A GET /hirek?oldal=2 kérésnél a mező értéke szöveges 2, hiányzó paraméternél null."
+    },
+    {
+      "title": "Adatfolyamok összekapcsolása",
+      "intro": "A pipeline a forrást egy célhoz kapcsolja, és követi a feldolgozás sikerét vagy hibáját. Nagy állománynál a teljes tartalmat nem kell előre memóriába olvasni.",
+      "code": "await pipeline(olvaso, iro);",
+      "note": "A node:stream/promises modul pipeline függvényével a hívó megvárhatja az írás befejezését."
+    }
+  ],
+  "xampp": [
+    {
+      "title": "Adatbázis kiválasztása",
+      "intro": "A MySQL vagy MariaDB kapcsolat egy alapértelmezett adatbázist használhat. Ez határozza meg, hogy sémanév nélkül mely táblákra vonatkoznak a parancsok.",
+      "code": "SELECT DATABASE();",
+      "note": "A phpMyAdmin SQL lapján az eredmény mutatja az aktív adatbázist. A NULL azt jelzi, hogy még nincs kiválasztva egy sem."
+    },
+    {
+      "title": "Hiányzó kapcsolatok megőrzése",
+      "intro": "A LEFT JOIN megtartja a bal oldali tábla sorait akkor is, ha nincs hozzájuk jobb oldali találat.",
+      "code": "SELECT u.nev, r.id FROM ugyfel u LEFT JOIN rendeles r ON r.ugyfel_id = u.id;",
+      "note": "A rendelés nélküli ügyfél neve mellett NULL rendelésazonosító jelenik meg."
+    },
+    {
+      "title": "Összetett index sorrendje",
+      "intro": "A többoszlopos index az első oszlop szerint csoportosít, azon belül a következő szerint rendez. A szűrés sorrendjéhez illő index rövidítheti a keresést.",
+      "code": "CREATE INDEX ix_ugyfel_datum ON rendeles (ugyfel_id, datum);",
+      "note": "Az index például egy ügyfél adott időszakba eső rendeléseinél lehet hasznos. Az EXPLAIN mutatja a választott végrehajtási tervet."
+    }
+  ],
+  "python-web": [
+    {
+      "title": "Útvonalparaméter típusa",
+      "intro": "A Flask útvonalváltozója a címből érkezik. Az int konverter csak megfelelő útvonalat illeszt és a nézetnek egész számot ad.",
+      "code": "@app.get(\"/termek/<int:azonosito>\")",
+      "note": "A /termek/42 illeszkedik. A /termek/alma ehhez a nézethez nem jut el."
+    },
+    {
+      "title": "JSON válasz állapotkóddal",
+      "intro": "Az API válaszának törzse az eredményt, HTTP-státusza a művelet kimenetelét írja le. Új erőforrás létrehozásakor a 201 jelzi a sikert.",
+      "code": "return jsonify(id=uj_id), 201",
+      "note": "A kliens a státuszból és a kapott azonosítóból tudja, hogy megnyithatja az új rekordot."
+    },
+    {
+      "title": "Kéréshez kötött erőforrás",
+      "intro": "A Flask g objektuma az aktuális alkalmazáskörnyezethez tartozik. Egy szokásos kérésen belül megosztható rajta a megnyitott kapcsolat.",
+      "code": "g.db = kapcsolat",
+      "note": "A teardown_appcontext kezelő lezárhatja a kapcsolatot a kérés végén, hibás feldolgozás után is."
+    }
+  ],
+  "php-api": [
+    {
+      "title": "Kérés metódusának olvasása",
+      "intro": "Az azonos útvonalra küldött GET és POST eltérő műveleteket jelölhet. A PHP a metódust a szerverkörnyezetben adja át.",
+      "code": "$metodus = $_SERVER['REQUEST_METHOD'];",
+      "note": "A végpont a metódus alapján választhat olvasást vagy létrehozást, és az ismeretlen műveletre 405 választ adhat."
+    },
+    {
+      "title": "Hibás JSON elkülönítése",
+      "intro": "A JSON_THROW_ON_ERROR lehetővé teszi, hogy a szintaktikailag hibás kérés külön hibaágra kerüljön.",
+      "code": "$adat = json_decode($torzs, true, 512, JSON_THROW_ON_ERROR);",
+      "note": "A JsonException kezelője 400 státuszt küldhet. A sikeres dekódolás után még a mezők típusát is ellenőrizni kell."
+    },
+    {
+      "title": "Paraméterezett adatlekérés",
+      "intro": "A PDO előkészített lekérdezése külön továbbítja az SQL szerkezetét és a keresett értéket. Az értéket ugyanazon a helyen később másik azonosítóra cserélheted.",
+      "code": "$q = $pdo->prepare('SELECT nev FROM ugyfel WHERE id = ?'); $q->execute([$id]);",
+      "note": "A helyőrző adatértékhez használható. A lekérdezett tábla neve a lekérdezés rögzített része."
+    }
+  ],
+  "security-lab": [
+    {
+      "title": "Mintaadat eredete",
+      "intro": "Egy védelmi ellenőrzés eredménye csak akkor ismételhető meg, ha ismert a bemenet. Helyi, mesterséges adathoz elég egy verzióazonosító.",
+      "code": "minta = {\"verzio\": 1, \"azonosito\": \"teszt-01\"}",
+      "note": "A jelentésben a minta verziója összeköti a megfigyelést a használt bemenettel."
+    },
+    {
+      "title": "Elfogadási és elutasítási pár",
+      "intro": "Ugyanazt a védelmi szabályt két oldalról vizsgálhatod. Ha a minták csak egy mezőben térnek el, a döntés oka jól elkülöníthető.",
+      "code": "megengedett = [\"olvasas\"]; kert = \"iras\"",
+      "note": "A vizsgált művelet hiányzik az engedélyezett listából. Az olvasásra módosított minta az ellenkező kimenetet ellenőrzi."
+    },
+    {
+      "title": "Visszaállított adat épsége",
+      "intro": "A helyreállítás ellenőrzéséhez korábban, megbízhatóan rögzített ellenőrző érték szükséges. Egy frissen kiszámított kivonat önmagában csak az aktuális állapotot írja le.",
+      "code": "egyezik = visszaallitott_kivonat == vart_kivonat",
+      "note": "Az egyezés az adott bájtokra vonatkozik. Az alkalmazás működését külön megnyitási próbával lehet ellenőrizni."
+    }
+  ],
+  "c": [
+    {
+      "title": "Karakterlánc lezárása",
+      "intro": "C-ben a karakterláncot nulla értékű bájt zárja. A tároláshoz ennek is helyet kell hagyni.",
+      "code": "char kod[] = \"ABC\";",
+      "note": "A tömb négy bájtos. A három látható karakter után a lezáró bájt áll."
+    },
+    {
+      "title": "Tömbhossz és függvényparaméter",
+      "intro": "A tömb elemeinek száma ott számolható ki a sizeof alapján, ahol maga a tömb látható. A függvény tömbparamétere már mutatóként viselkedik.",
+      "code": "size_t darab = sizeof ertekek / sizeof ertekek[0];",
+      "note": "A tényleges tömb mellett kiszámolt darabszámot külön paraméterként lehet átadni a feldolgozó függvénynek."
+    },
+    {
+      "title": "Dinamikus memória tulajdonosa",
+      "intro": "Dinamikus tömbnél a tároló a létrehozó blokk végétől függetlenül él. A tulajdonos felel azért, hogy az utolsó használat után egyszer felszabadítsa.",
+      "code": "int *meres = malloc(10 * sizeof *meres);",
+      "note": "A stdlib.h függvénye sikertelenségkor nullmutatót ad. Siker esetén az elemeket olvasás előtt inicializálni kell, végül free(meres) zárja az élettartamot."
+    }
+  ],
+  "java": [
+    {
+      "title": "Szöveg tartalmának összehasonlítása",
+      "intro": "A String objektumoknál az equals a karakterek tartalmát hasonlítja össze. A referenciaazonosság más kérdés.",
+      "code": "boolean kesz = \"kész\".equals(allapot);",
+      "note": "A kifejezés akkor is biztonságosan hamisat ad, ha az allapot null."
+    },
+    {
+      "title": "Változtathatatlan lista",
+      "intro": "A List.of olyan listát hoz létre, amelynek a szerkezete utólag nem módosítható. Rövid, állandó választék tárolására alkalmas.",
+      "code": "var napok = List.of(\"hétfő\", \"kedd\");",
+      "note": "A meglévő lista olvasható és bejárható. A hozzáadás ezen a listán UnsupportedOperationException kivételt okoz."
+    },
+    {
+      "title": "Erőforrás lezárása kivételnél",
+      "intro": "A try-with-resources automatikusan lezárja az AutoCloseable erőforrást. Ez nagy fájl folyamatos olvasásánál is alkalmazható.",
+      "code": "try (var sorok = Files.lines(utvonal)) { darab = sorok.count(); }",
+      "note": "A stream a blokk végén akkor is bezárul, ha a számlálás közben hiba lép fel."
+    }
+  ]
+};
+
+  const excerpts = {
+  "html-1": {
+    "0": "<h1>Szia, világ!</h1>\n<p>Most tanulok HTML-t.</p>"
+  },
+  "html-b-1": {
+    "0": "<head>\n  <meta charset=\"utf-8\">\n  <title>Oldal</title>\n</head>"
+  },
+  "nodejs-2": {
+    "0": "res.writeHead(200, { \"Content-Type\": \"application/json; charset=utf-8\" });\nres.end(JSON.stringify({ uzenet: \"Szia!\" }));"
+  },
+  "nodejs-6": {
+    "0": "app.get(\"/api/leckek\", (req, res) => {\n  res.json([{ id: 1, cim: \"Első lecke\" }]);\n});"
+  },
+  "nodejs-api-1": {
+    "1": "app.get(\"/api/leckek\", (req, res) => res.json(leckek));"
+  },
+  "nodejs-api-3": {
+    "2": "const leckek = require(\"./routes/leckek\");\napp.use(\"/api/leckek\", leckek);"
+  },
+  "nodejs-api-4": {
+    "1": "const port = Number(process.env.PORT ?? 3000);\nif (!Number.isInteger(port) || port < 1 || port > 65535) {\n  throw new Error(\"Érvénytelen port\");\n}"
+  },
+  "c-1": {
+    "0": "printf(\"Szia!\\n\");"
+  },
+  "c-2": {
+    "0": "int darab = 3;\nint ar = 250;\nint osszeg = darab * ar;\nprintf(\"%d\\n\", osszeg);"
+  },
+  "c-3": {
+    "0": "int fok = 30;\nif (fok >= 30) {\n    printf(\"Meleg\\n\");\n} else {\n    printf(\"Rendben\\n\");\n}"
+  },
+  "c-4": {
+    "0": "for (int i = 1; i <= 3; i++) {\n    printf(\"%d.\\n\", i);\n}"
+  },
+  "c-5": {
+    "0": "int meres[3] = {18, 21, 24};\nint osszeg = 0;\nfor (int i = 0; i < 3; i++) {\n    osszeg += meres[i];\n}\nprintf(\"%d\\n\", osszeg);"
+  },
+  "c-6": {
+    "0": "int nagyobb(int a, int b) {\n    if (a > b) {\n        return a;\n    }\n    return b;\n}"
+  },
+  "c-muhely-20261125": {
+    "0": "char s[] = \"alma\";\nint i = 0;\nwhile (s[i] != 0) {\n    i++;\n}\nprintf(\"%d\\n\", i);"
+  },
+  "java-1": {
+    "0": "System.out.println(\"Eredmények\");\nSystem.out.println(\"Első forduló\");"
+  },
+  "java-2": {
+    "0": "int elso = 8;\nint masodik = 9;\ndouble atlag = (elso + masodik) / 2.0;\nSystem.out.println(atlag);"
+  },
+  "java-3": {
+    "0": "int pont = 10;\nif (pont >= 10) {\n    System.out.println(\"Döntős\");\n} else {\n    System.out.println(\"Selejtező\");\n}"
+  },
+  "java-4": {
+    "0": "int[] fordulok = {8, 9, 10};\nint osszeg = 0;\nfor (int pont : fordulok) {\n    osszeg += pont;\n}\nSystem.out.println(osszeg);"
+  },
+  "java-5": {
+    "0": "static int jutalom(int pont) {\n    return pont >= 10 ? pont + 2 : pont;\n}"
+  },
+  "java-6": {
+    "0": "java.util.ArrayList<String> nevek = new java.util.ArrayList<>();\nnevek.add(\"Anna\");\nnevek.add(\"Bori\");\nSystem.out.println(nevek.get(0));\nSystem.out.println(nevek.size());"
+  },
+  "java-7": {
+    "0": "static class Jatekos {\n    final String nev;\n    int pont;\n    Jatekos(String nev) { this.nev = nev; }\n    void szerez(int mennyi) { pont += mennyi; }\n}"
   }
-  function program(p,slug){
-    const {vars,unit,title}=p,keys=vars.map(v=>v[0]),values=vars.map(v=>v[1]).join(', ');
-    const js=expr(p,'js');
-    if(['html','css','jsx','react','wpf','javascript'].includes(slug))return webProject(p,slug);
-    if(slug==='java') return P.one('Main.java','public class Main {\n    static double szamol('+keys.map(k=>'double '+k).join(', ')+') {\n        return '+expr(p,'java')+';\n    }\n    public static void main(String[] args) {\n        System.out.println(szamol('+values+') + " '+unit+'");\n    }\n}', 'JDK 17+ • java Main.java');
-    if(slug==='c')return P.one('main.c','#include <stdio.h>\n#include <math.h>\n\ndouble szamol('+keys.map(k=>'double '+k).join(', ')+') {\n    return '+expr(p,'c')+';\n}\n\nint main(void) {\n    printf("%.6g '+unit+'\\n", szamol('+values+'));\n    return 0;\n}', 'gcc -std=c11 main.c -lm -o pelda, majd ./pelda');
-    if(slug==='typescript')return P.ts('function szamol('+keys.map(k=>k+': number').join(', ')+'): number {\n  return '+js+';\n}\nconsole.log(szamol('+values+'), "'+unit+'");');
-    if(slug==='csharp'||slug==='console')return P.cs('using System;\nusing System.Globalization;\n\nstatic double Szamol('+keys.map(k=>'double '+k).join(', ')+') => '+expr(p,'cs')+';\n'+(slug==='console'?'double[] adat = {'+values+'};\nstring[] nev = {'+keys.map(JSON.stringify).join(', ')+'};\nfor (int i=0; i<adat.Length; i++) {\n    Console.Write($"{nev[i]} [{adat[i]}]: ");\n    string sor = Console.ReadLine() ?? "";\n    if (sor != "" && !double.TryParse(sor.Replace(\',\', \'.\'), NumberStyles.Float, CultureInfo.InvariantCulture, out adat[i])) { Console.WriteLine("Hibás szám"); return; }\n}\nvar n = Szamol('+keys.map((_,i)=>'adat['+i+']').join(', ')+');':'var n = Szamol('+values+');')+'\nConsole.WriteLine(double.IsFinite(n) ? $"{n:0.######} '+unit+'" : "Hibás bemenet");');
-    if(slug==='xampp'){
-      const cols=keys.map(k=>'    '+k+' DECIMAL(14,4) NOT NULL').join(',\n');
-      return P.one('jelentes.sql','CREATE TEMPORARY TABLE proba (\n'+cols+'\n);\nINSERT INTO proba VALUES ('+values+');\nSELECT '+expr(p,'sql')+' AS eredmeny FROM proba;\nDROP TEMPORARY TABLE proba;','XAMPP • A phpMyAdminban válassz egy gyakorló-adatbázist, majd futtasd a teljes fájlt az SQL lapon.');
+};
+  function shortenExamples(lessons) {
+    for (const l of lessons) {
+      const edits = excerpts[l.id];
+      if (!edits) continue;
+      const snippets = l.snippets?.length ? l.snippets : [{code: l.code}];
+      l.snippets = snippets.map((snippet, index) => edits[index] ? {
+        ...snippet, label: 'Példarészlet', code: edits[index]
+      } : snippet);
+      l.code = l.snippets[0].code;
     }
-    const py='import math\n\ndef szamol('+keys.join(', ')+'):\n    return '+expr(p,'py')+'\n';
-    if(slug==='python-web')return P.flask('from flask import Flask, request, jsonify\n'+py+'\napp = Flask(__name__)\n\n@app.get("/")\ndef jelentes():\n    try:\n'+vars.map(([k,n])=>'        '+k+' = float(request.args.get("'+k+'", '+n+'))').join('\n')+'\n        n = szamol('+keys.join(', ')+')\n        if not math.isfinite(n): raise ValueError()\n        return jsonify(eredmeny=n, egyseg="'+unit+'")\n    except (ValueError, OverflowError, ZeroDivisionError):\n        return jsonify(hiba="Hibás bemenet"), 400');
-    if(slug==='php'||slug==='php-api'){
-      const php=p.formula.replace(/[a-z_][a-z_0-9]*/g,k=>keys.includes(k)?'$'+k:k);
-      return P.php('<?php\n'+(slug==='php-api'?'header("Content-Type: application/json; charset=utf-8");\n':'header("Content-Type: text/plain; charset=utf-8");\n')+
-        'try {\n'+vars.map(([k,n])=>'    $'+k+' = $_GET["'+k+'"] ?? '+n+';\n    if (!is_numeric($'+k+')) throw new InvalidArgumentException();').join('\n')+'\n    $n = '+php+';\n    if (!is_finite((float)$n)) throw new InvalidArgumentException();\n    '+(slug==='php-api'?'echo json_encode(["eredmeny" => $n, "egyseg" => "'+unit+'"], JSON_UNESCAPED_UNICODE);':'echo "'+title+': " . $n . " '+unit+'";')+'\n} catch (Throwable $e) {\n    http_response_code(400);\n    '+(slug==='php-api'?'echo json_encode(["hiba" => "Hibás bemenet"]);':'echo "Hibás bemenet";')+'\n}');
-    }
-    if(slug==='nodejs')return P.one('server.js','const http = require("node:http");\nhttp.createServer((req, res) => {\n  const q = new URL(req.url, "http://localhost").searchParams;\n'+vars.map(([k,n])=>'  const '+k+' = Number(q.get("'+k+'") ?? '+n+');').join('\n')+'\n  const n = '+js+';\n  res.writeHead(Number.isFinite(n) ? 200 : 400, {"Content-Type": "application/json; charset=utf-8"});\n  res.end(JSON.stringify(Number.isFinite(n) ? {eredmeny:n,egyseg:"'+unit+'"} : {hiba:"Hibás bemenet"}));\n}).listen(3000, "127.0.0.1");','Node.js • node server.js • http://127.0.0.1:3000/');
-    return P.py(py+'\nif __name__ == "__main__":\n    print(szamol('+values+'), "'+unit+'")');
   }
-  function lesson(id,title,goal,proj,trial,answer,other){
-    const snippet=Object.entries(proj.files).map(([label,code])=>({label,code,usage:goal}));
-    return ka.lesson(id,title,'Középhaladó',20,goal,['Indítás: '+proj.run],snippet,
-      ['Indítsd el a programot a megadott mintával, majd hasonlítsd össze az eredményt a számításoddal.',trial],
-      ['Melyik eredményt várod a módosított próbától?', [String(answer),String(other)],0,'A második próbában a várt eredmény: '+answer+'.'],{fullProject:proj});
-  }
-  for(const [slug,all] of Object.entries(ka.extraLessons)){
-    const old=all.filter(l=>/-(adat|felulet|nezet|jelentes|folyam|kontroll)-\d+-\d+$/.test(l.id));
-    if(!old.length)continue;
-    const grouped=[];
-    for(let offset=0;offset<old.length;offset+=10){
-      const batch=old.slice(offset,offset+10),first=batch[0],title=first.title.split(' – ')[0];
-      const stages=batch.flatMap(l=>l.snippets.map(s=>({...s,label:l.title.slice(title.length+3)+' • '+s.label})));
-      const group={...first,title,snippets:stages,exercise:batch.map(l=>l.title.slice(title.length+3)+': '+l.exercise.at(-1)),fullProject:P.get({slug},first)};
-      // A csővezeték minden vizsgálata egyetlen futtatható jelentésben is megjelenik.
-      if(slug==='terminal')group.fullProject=P.bash(batch.map(l=>'printf "\\n%s\\n" '+JSON.stringify(l.title.slice(title.length+3))+'\n'+l.code).join('\n\n'));
-      grouped.push(group);
-      for(const l of batch)ka.lessonAliases[slug+'/'+l.id]=slug+'/'+first.id;
+  for (const course of [...window.COURSES, ...Object.values(ka.extraCourses)]) shortenExamples(course.lessons);
+  for (const lessons of Object.values(ka.extraLessons)) shortenExamples(lessons);
+
+  function brief(slug, row, index) {
+    const [title, goal, fields, , unit, trial] = row;
+    if (slug === 'terminal') {
+      const [title, , expected] = ka.parancsProjektek[index];
+      return {title, goal: 'Írj Bash-parancsfájlt egy saját, üres gyakorlómappában.', checks: [expected]};
     }
-    const added=slug==='terminal'?ka.parancsProjektek.map(([title,cmd,goal],i)=>{
-      const proj=P.bash('export LC_ALL=C\nmunka=$(mktemp -d)\ntrap \'rm -rf -- "$munka"\' EXIT\ncd "$munka"\n'+cmd);
-      return ka.lesson('terminal-program-'+(i+1),title,'Középhaladó',15,goal,['A teljes program saját ideiglenes munkamappában fut.'],[{label:'pelda.sh',code:proj.files['pelda.sh'],usage:goal}],['Futtasd Bash alatt a teljes programot.','Változtasd meg a mintaadatot, és jegyezd fel a kimenet különbségét.'],['Mi igaz a mintafuttatásra?',[goal,'A program felhasználói adatokat igényel a hálózatról.'],0,goal],{fullProject:proj});
-    }):projects.map((p,i)=>{
-      if((slug==='html'||slug==='css') && ka.feluletiProjektek[i]){
-        const [title,goal,body,css,task,question,answer,wrong]=ka.feluletiProjektek[i];
-        const proj=P.html(title,'<style>body{font:1rem/1.55 system-ui;max-width:48rem;margin:auto;padding:1rem}'+css+'</style><h1>'+title+'</h1>'+body);
-        const opts=i%2?[wrong,answer]:[answer,wrong];
-        return ka.lesson(slug+'-program-'+(i+1),title,'Középhaladó',15,goal,[css],[{label:'index.html',code:proj.files['index.html'],usage:goal}],[task,'Ellenőrizd a kész oldalt keskeny és széles ablakban is.'],[question,opts,opts.indexOf(answer),goal],{fullProject:proj});
-      }
-      if(slug==='security'||slug==='security-lab')return ka.vedelmiProjekt(slug,p,i,lesson);
-      const proj=program(p,slug),trial='Az első mező ('+p.vars[0][0]+') értéke legyen '+p.test+', a többi maradjon a mintában megadott értéken. Ellenőrizd az eredményt.';
-      return lesson(slug+'-program-'+(i+1),p.title,p.goal,proj,trial,p.expected+' '+p.unit,(p.expected+1)+' '+p.unit);
-    });
-    ka.extraLessons[slug]=all.filter(l=>!old.includes(l)).concat(grouped,added);
+    if (['html', 'css'].includes(slug) && ka.feluletiProjektek[index]) {
+      const [title, goal, , , check] = ka.feluletiProjektek[index];
+      return {title, goal, checks: [check, 'A felület keskeny ablakban is olvasható és kezelhető legyen.']};
+    }
+    if (['security', 'security-lab'].includes(slug)) {
+      const {title, field, accepted, rejected} = ka.vedelmiMintak[index];
+      return {title, goal: 'Írj helyi ellenőrzést a következő mezőhöz: ' + field + '.',
+        checks: ['Elfogadott minta: ' + accepted, 'Elutasított minta: ' + rejected]};
+    }
+    const [value, expected] = trial.split(',');
+    return {title, goal, checks: ['Kiinduló adatok: ' + fields.split(',').join(', ') + '.',
+      'Ha ' + fields.split('=')[0] + ' = ' + value + ', a többi adat pedig változatlan, a várt eredmény ' + expected + ' ' + unit + '.']};
+  }
+  for (const [slug, rows] of Object.entries(topics)) {
+    const all = ka.extraLessons[slug];
+    const old = all.filter(l => /-(adat|felulet|nezet|jelentes|folyam|kontroll)-\d+-\d+$/.test(l.id));
+    const projects = ka.projektSorok.map((row, i) => ({
+      ...brief(slug, row, i), id: slug + '-program-' + (i + 1), level: levels[Math.floor(i / 30)]
+    }));
+    for (let i = 0; i < old.length; i += 10) {
+      const batch = old.slice(i, i + 10), first = batch[0];
+      const title = first.title.split(' – ')[0];
+      projects.push({id: first.id, level: levels[2], title,
+        goal: first.overview, checks: batch.map(l => l.title.slice(title.length + 3) + ' — ' + l.exercise.at(-1))});
+      for (const l of batch) ka.lessonAliases[slug + '/' + l.id] = slug + '/' + first.id;
+    }
+    ka.practice[slug] = projects;
+    const lessons = all.filter(l => !old.includes(l)).concat(rows.map((t, i) => ({
+      id: slug + '-fogalom-' + (i + 1), title: t.title, level: levels[i], minutes: 5,
+      overview: t.intro, concepts: [], code: t.code,
+      snippets: [{label: 'Példarészlet', code: t.code, usage: t.note}], exercise: []
+    })));
+    ka.extraLessons[slug] = levels.flatMap(level => lessons.filter(l => l.level === level));
   }
 })();

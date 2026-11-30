@@ -93,11 +93,6 @@ Kockázati prioritás|kockazat|[2,2]|[5,4]|x[0]*x[1] <= 9
 Gyakorlat lezárási jegyzéke|zaras|["mentes","naplo","visszaallitas"]|["naplo","mentes"]|{"mentes","naplo","visszaallitas"} <= set(x)
 `.trim().split('\n').map(s=>s.split('|'));
   if(rules.length!==90)throw Error('Védelmi tanterv: '+rules.length);
-  window.KA.vedelmiProjekt=(slug,p,i,lesson)=>{
-    const [title,key,good,bad,predicate]=rules[i],lab=slug==='security-lab';
-    const imports=['import json',...Object.entries({'hashlib':'import hashlib','date.':'from datetime import date','datetime.':'from datetime import datetime','re.':'import re','html.':'import html','math.':'import math','PurePosixPath':'from pathlib import PurePosixPath','ipaddress':'import ipaddress','urlsplit':'from urllib.parse import urlsplit'}).filter(([s])=>predicate.includes(s)).map(x=>x[1])].join('\n');
-    const goal=lab?'Készíts ismételhető elfogadási és elutasítási próbát. A vizsgált mező: '+key+'.':'Döntsd el a mintajegyzék minden tételéről, hogy teljesíti-e a helyi szabályt. Vizsgált mező: '+key+'.';
-    const code=imports+'\n\ndef megfelel(x):\n    return '+predicate+'\n\n'+(lab?'import unittest\n\nclass Proba(unittest.TestCase):\n    def test_elfogadott(self):\n        self.assertTrue(megfelel(json.loads('+JSON.stringify(good.trim())+')))\n\n    def test_elutasitott(self):\n        self.assertFalse(megfelel(json.loads('+JSON.stringify(bad.trim())+')))\n\nif __name__ == "__main__":\n    unittest.main()':'mintak = json.loads('+JSON.stringify('['+good+','+bad+']')+')\nfor sorszam, ertek in enumerate(mintak, 1):\n    print(sorszam, "megfelel" if megfelel(ertek) else "felülvizsgálat")');
-    return lesson(slug+'-program-'+(i+1),lab?title+' próbapadja':title,goal,window.KA.programs.py(code),'Vizsgáld meg külön a második mintát: '+bad+'. A döntési feltétel: '+predicate+'.','felülvizsgálat','megfelel');
-  };
+  window.KA.vedelmiMintak = rules.map(([title, field, accepted, rejected]) =>
+    ({title, field, accepted, rejected}));
 })();
