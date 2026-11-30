@@ -55,28 +55,3 @@
     }
   };
 })();
-
-// Tömörítetlen ZIP készül helyben. A UTF-8 jelző a magyar fájlneveket is megőrzi.
-window.KA.programs.archive = files => {
-  const enc=new TextEncoder(), parts=[], directory=[];
-  let offset=0, directorySize=0;
-  function record(size,fields){
-    const bytes=new Uint8Array(size), view=new DataView(bytes.buffer);
-    for(const [at,width,value] of fields) {
-      if(width===2)view.setUint16(at,value,true);else view.setUint32(at,value,true);
-    }
-    return bytes;
-  }
-  for(const [path,source] of Object.entries(files)){
-    const name=enc.encode(path), data=enc.encode(source);
-    let crc=0xffffffff;
-    for(const b of data){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
-    crc=(crc^0xffffffff)>>>0;
-    const header=record(30,[[0,4,0x04034b50],[4,2,20],[6,2,2048],[12,2,33],[14,4,crc],[18,4,data.length],[22,4,data.length],[26,2,name.length]]);
-    const entry=record(46,[[0,4,0x02014b50],[4,2,20],[6,2,20],[8,2,2048],[14,2,33],[16,4,crc],[20,4,data.length],[24,4,data.length],[28,2,name.length],[42,4,offset]]);
-    parts.push(header,name,data);directory.push(entry,name);
-    offset+=header.length+name.length+data.length;directorySize+=entry.length+name.length;
-  }
-  const count=directory.length/2;
-  return new Blob([...parts,...directory,record(22,[[0,4,0x06054b50],[8,2,count],[10,2,count],[12,4,directorySize],[16,4,offset]])],{type:'application/zip'});
-};
