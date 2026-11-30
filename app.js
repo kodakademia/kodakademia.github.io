@@ -40,6 +40,12 @@ for (const course of COURSES) {
   const [title,overview,code,usage] = seminar;
   course.lessons.push({id:course.slug+'-egyetem-1',title,level:grades[4],minutes:12,
     overview,code,concepts:[],exercise:[],snippets:[{label:'Példarészlet',code,usage}]});
+  KA.tanleckek[course.slug].forEach(([key,title,overview,code,usage], i) => {
+    const level = grades[Math.floor(i / 2)];
+    course.lessons.push({id:course.slug+'-tema-'+key,title,level,minutes:5,
+      overview,code,concepts:[],exercise:[],snippets:[{label:'Példarészlet',code,usage}]});
+  });
+  course.lessons.sort((a,b)=>grades.indexOf(a.level)-grades.indexOf(b.level));
 }
 const TRACKS=KA.tracks||[];
 const trackOf=c=>(KA.courseTrack&&KA.courseTrack[c.slug])||'web';
