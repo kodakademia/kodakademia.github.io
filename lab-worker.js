@@ -1,5 +1,9 @@
 // Each run starts from the last successful snapshot of this practice database.
 const seed = `
+CREATE TABLE kurzus (id INTEGER PRIMARY KEY, cim TEXT NOT NULL);
+CREATE TABLE jelentkezes (id INTEGER PRIMARY KEY, kurzus_id INTEGER NOT NULL REFERENCES kurzus(id), tanulo_id INTEGER NOT NULL);
+INSERT INTO kurzus VALUES (1,'Web'),(2,'Python'),(3,'SQL');
+INSERT INTO jelentkezes VALUES (1,1,1),(2,1,2),(3,1,3),(4,2,2);
 CREATE TABLE szerzok (id INTEGER PRIMARY KEY, nev TEXT NOT NULL);
 CREATE TABLE konyvek (
   id INTEGER PRIMARY KEY, cim TEXT NOT NULL,

@@ -1,10 +1,11 @@
-function createPracticeLabs(select) {
+function createPracticeLabs(select, example) {
   const engines = {
     java:['Java','java'], javascript:['JavaScript','javascript'],typescript:['TypeScript','typescript'],
     react:['JSX és React','react'],node:['Node.js (server.js)','nodejs'],
     mysql:['MySQL – XAMPP SQL-gyakorlatok','mysql'],php:['PHP','php'],csharp:['C# és C# Console App','csharp'],bash:['Parancssor (Bash)','bash'],other:['További nyelvek (OneCompiler)','']
   };
   const modes = {sql:'SQL – kapcsolt mintatáblák','node-api':'API – Node.js útvonalak','php-api':'API – PHP végpontok',xaml:'WPF – XAML alapelőnézet'};
+  if (example?.mode === 'notes') modes.notes = 'Jegyzet és pszeudokód';
   for (const [key,title] of [...Object.entries(engines).map(([k,v])=>[k,v[0]]),...Object.entries(modes)]) select.add(new Option(title,key));
   const sample = 'SELECT k.id, k.cim, s.nev AS szerzo\nFROM konyvek AS k\nJOIN szerzok AS s ON s.id = k.szerzo_id\nORDER BY k.id;';
   let snapshot, worker, timer;
@@ -15,6 +16,35 @@ function createPracticeLabs(select) {
     worker = null;
   }
   function build(mode, panel) {
+    const seeded = example?.mode === mode;
+    if (seeded && (engines[mode] || mode === 'notes')) {
+      panel.innerHTML = '<section class="editor-panel"><label>Példa szerkesztése<textarea spellcheck="false"></textarea></label></section>';
+      const editor = panel.querySelector('textarea');
+      editor.value = example.code;
+      if (mode === 'notes') {
+        panel.insertAdjacentHTML('beforeend','<p>Ez a munkalap leírások, beállítások és pszeudokód szerkesztésére szolgál.</p>');
+        return;
+      }
+      const [,language] = engines[mode];
+      const filename = {java:'Main.java',javascript:'index.js',typescript:'index.ts',react:'App.jsx',node:'server.js',mysql:'main.sql',php:'index.php',csharp:'Program.cs',bash:'main.sh'}[mode];
+      const send = document.createElement('button');
+      send.className = 'btn btn-primary';
+      send.textContent = 'Kód átadása a OneCompiler futtatónak';
+      panel.append(send);
+      let frame;
+      const transfer = () => frame.contentWindow.postMessage({eventType:'populateCode', language,
+        files:[{name:filename, content:editor.value}]}, 'https://onecompiler.com');
+      send.onclick = () => {
+        if (frame) { transfer(); return; }
+        frame = document.createElement('iframe');
+        frame.title = engines[mode][0]+' futtató';
+        frame.style.cssText = 'width:100%;height:65vh;min-height:390px;border:0';
+        frame.onload = transfer;
+        frame.src = 'https://onecompiler.com/embed/'+language+'?theme=dark&hideLanguageSelection=true&listenToEvents=true';
+        panel.append(frame);
+      };
+      return;
+    }
     if (engines[mode]) {
       const [name,slug] = engines[mode];
       panel.innerHTML = '<p>A kódot a beágyazott OneCompiler futtatja. A futtatáshoz használd a Run gombot.</p>';
@@ -27,7 +57,7 @@ function createPracticeLabs(select) {
     if (mode === 'xaml') {
       panel.innerHTML = '<p>Szerkeszd a StackPanel, TextBlock, TextBox és Button elemeket. Ez elrendezési előnézet. A WPF-események futtatásához Windows szükséges.</p><section class="editor-panel"><textarea aria-label="XAML"></textarea></section><button class="btn btn-primary">Előnézet</button><section class="module"></section>';
       const source = panel.querySelector('textarea'), preview = panel.querySelector('.module');
-      source.value = '<StackPanel>\n  <TextBlock Text="Mi a neved?" />\n  <TextBox Text="Anna" />\n  <Button Content="Mentés" />\n</StackPanel>';
+      source.value = seeded ? example.code : '<StackPanel>\n  <TextBlock Text="Mi a neved?" />\n  <TextBox Text="Anna" />\n  <Button Content="Mentés" />\n</StackPanel>';
       panel.querySelector('button').onclick = () => {
         const xml = new DOMParser().parseFromString(source.value,'application/xml');
         function convert(node) {
@@ -41,22 +71,22 @@ function createPracticeLabs(select) {
         }
         try {if (xml.querySelector('parsererror')) throw Error('Hibás XML.');preview.replaceChildren(convert(xml.documentElement));} catch(e){preview.textContent=e.message;}
       };
-      panel.querySelector('button').click();
+      if (!seeded) panel.querySelector('button').click();
       return;
     }
     const sql = mode === 'sql', php = mode === 'php-api';
     const base = '/api/konyvek'+(php?'.php':'');
-    panel.innerHTML = '<p>A két kapcsolt tábla: szerzok(id, nev) és konyvek(id, cim, szerzo_id). A konyvek.szerzo_id a szerzok.id értékére hivatkozik. Az SQL és a két helyi teszt-API ugyanazokat az adatokat használja a játszótér elhagyásáig.</p>'+
+    panel.innerHTML = '<p>Kurzusminták: kurzus(id, cim), jelentkezes(id, kurzus_id, tanulo_id). A könyvtári táblák: szerzok(id, nev) és konyvek(id, cim, szerzo_id). A konyvek.szerzo_id a szerzok.id értékére hivatkozik. Az SQL és a két helyi teszt-API ugyanazokat az adatokat használja a játszótér elhagyásáig.</p>'+
       (sql ? '<section class="editor-panel"><label>SQLite-parancsok<textarea spellcheck="false"></textarea></label></section>' :
       '<p>Helyi REST-szimuláció. GET: könyvek vagy szerzők listája, illetve egy rekord. POST: új könyv a lista útvonalán. PUT és DELETE: egy könyv azonosítóval. Példa: '+base+(php?'?id=1':'/1')+'.</p><label>Metódus <select><option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option></select></label> <label>Útvonal <input type="text"></label><section class="editor-panel"><label>JSON-törzs (POST, PUT)<textarea spellcheck="false"></textarea></label></section>')+
       '<div class="actions"><button class="btn btn-primary">Futtatás</button><button class="btn btn-ghost">Mintaadatbázis visszaállítása</button></div><section class="editor-panel"><h3>Eredmény</h3><div role="status" style="overflow:auto"></div></section>';
     const source=panel.querySelector('textarea'), out=panel.querySelector('[role=status]'), [run,reset]=panel.querySelectorAll('button');
-    source.value = sql ? sample : '{"cim":"Új könyv","szerzo_id":1}';
+    source.value = sql ? (seeded ? example.code : sample) : '{"cim":"Új könyv","szerzo_id":1}';
     if (!sql) panel.querySelector('input').value=base;
     reset.onclick=()=>{stop();snapshot=undefined;out.textContent='A mintaadatbázis visszaállítva.';};
     run.onclick=()=>{
       stop();out.textContent='Betöltés…';
-      worker=new Worker('lab-worker.js?v=1');
+      worker=new Worker('lab-worker.js?v=2');
       const timeout=ms=>setTimeout(()=>{stop();out.textContent='A futtatási idő lejárt.';},ms);
       timer=timeout(45000);
       worker.onerror=()=>{stop();out.textContent='A futtatókörnyezet betöltése sikertelen.';};
