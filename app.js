@@ -167,10 +167,91 @@ function snippetMode(course, snippet) {
   if (course==='xampp') return /^(?:DESCRIBE|EXPLAIN|START TRANSACTION|FOREIGN KEY|UNIQUE|id INT)/i.test(code) ? 'mysql' : 'notes';
   return ({alapok:'notes',html:'html',css:'css',javascript:'javascript',typescript:'typescript',jsx:'react',react:'react',python:'python','python-web':'python',php:'php','php-api':'php',csharp:'csharp',console:'csharp',terminal:'bash',nodejs:'node',c:'c',java:'java'})[course] || 'notes';
 }
+const linuxCommands = [
+  ['pwd','Tájékozódás','Az aktuális könyvtár teljes útvonala.','pwd'],
+  ['ls','Tájékozódás','Fájlok felsorolása részletes adatokkal.','ls -lh'],
+  ['cd','Tájékozódás','Belépés egy mappába.','mkdir -p jegyzetek\ncd jegyzetek\npwd'],
+  ['mkdir','Fájlok','Egymásba ágyazott könyvtárak létrehozása.','mkdir -p kurzus/kepek\nls kurzus'],
+  ['touch','Fájlok','Üres fájl létrehozása.','touch naplo.txt\nls -l naplo.txt'],
+  ['cp','Fájlok','Fájl másolása új néven.','cp nevek.txt masolat.txt\ncat masolat.txt'],
+  ['cat','Olvasás','A fájl teljes tartalmának kiírása.','cat nevek.txt'],
+  ['head','Olvasás','Az első két sor kiolvasása.','head -n 2 nevek.txt'],
+  ['tail','Olvasás','Az utolsó sor kiolvasása.','tail -n 1 nevek.txt'],
+  ['wc','Feldolgozás','A sorok számának megállapítása.','wc -l < nevek.txt'],
+  ['grep','Feldolgozás','Az Anna szöveget tartalmazó sorok kiválasztása.','grep -F Anna nevek.txt'],
+  ['sort','Feldolgozás','A sorok rendezése.','sort nevek.txt'],
+  ['uniq','Feldolgozás','Azonos sorok előfordulásainak megszámolása.','sort nevek.txt | uniq -c'],
+  ['find','Feldolgozás','Szövegfájlok keresése az aktuális mappa alatt.','find . -type f -name "*.txt"']
+];
+function linuxPage() {
+  nav('linux'); breadcrumb('Linux-parancsok');
+  app.innerHTML = '<h1 class="page-title">Linux-parancsok</h1><p>A példák saját ideiglenes mappában futnak. A nevek.txt három sora: Anna, Bori, Anna.</p>' +
+    [...new Set(linuxCommands.map(cmd=>cmd[1]))].map(group=>`<section class="module"><h2>${esc(group)}</h2>${linuxCommands.filter(cmd=>cmd[1]===group).map(([name,,description,code])=>`<div class="code-wrap"><h3>${name}</h3><p>${esc(description)}</p><pre><code>${esc(code)}</code></pre><a class="btn btn-outline" href="#/playground/linux/${name}/0">Kipróbálom Bashban</a></div>`).join('')}</section>`).join('');
+}
+function projectFor(l) { return KA.programFiles[KA.programLinks[l.id]]; }
+function projectMarkup(l,slug) {
+  const p = projectFor(l);
+  return `<section><h2>Teljes mintaprogram</h2><h3>${esc(p.title)}</h3><p>${esc(p.run)}</p>
+    <div class="actions">${Object.keys(p.files).map((name,i)=>`<button class="btn btn-outline small" data-program-file="${i}" aria-pressed="${i===0}">${esc(name)}</button>`).join('')}</div>
+    <pre class="code-wrap"><code id="programFileContent">${esc(Object.values(p.files)[0])}</code></pre>
+    <a class="btn btn-primary" href="#/project/${slug}/${l.id}">Teljes program megnyitása a játszótéren</a></section>`;
+}
+function projectPage(slug,id) {
+  const l = courseOf(slug)?.lessons.find(item=>item.id===id);
+  if (!l) return notFound();
+  const project = projectFor(l), files = {...project.files}, names = Object.keys(files);
+  const web = !!files['index.html'] && !files['package.json'] && !files['app.py'] && !files['index.php'];
+  const local = names.length === 1 && ({'main.py':'python','main.c':'c'})[names[0]];
+  nav('playground'); breadcrumb('Teljes program');
+  app.innerHTML = `<a href="#/lesson/${slug}/${id}">← Vissza a leckéhez</a><h1>${esc(project.title)}</h1><p>${esc(project.run)}</p>
+    <div class="actions">${names.map((name,i)=>`<button class="btn btn-outline" data-file="${i}">${esc(name)}</button>`).join('')}</div>
+    <section class="editor-panel"><h3><label for="projectCode" id="fileName"></label></h3><textarea id="projectCode" spellcheck="false"></textarea></section>
+    <div class="actions"><button id="copyFile" class="btn btn-ghost">Fájl másolása</button>${web||local?'<button id="runProject" class="btn btn-primary">Futtatás</button>':''}</div>
+    ${web?'<iframe id="projectFrame" sandbox="allow-scripts" title="Program előnézete" style="width:100%;height:22rem;background:white"></iframe>':local?'<label for="projectInput">Bemenet (soronként)</label><textarea id="projectInput"></textarea><pre id="projectOut" role="status"></pre>':'<p>A teljes projekt a fenti indítási paranccsal futtatható a saját gépeden.</p>'}`;
+  let current = names[0], worker, timer;
+  const editor = $('#projectCode');
+  const select = name => {
+    current=name; editor.value=files[name]; $('#fileName').textContent=name;
+    document.querySelectorAll('[data-file]').forEach((b,i)=>b.setAttribute('aria-pressed',String(names[i]===name)));
+  };
+  document.querySelectorAll('[data-file]').forEach((b,i)=>b.onclick=()=>select(names[i]));
+  editor.oninput=()=>{files[current]=editor.value;};
+  $('#copyFile').onclick=()=>copy(editor.value);
+  select(slug==='css' && files['styles.css'] ? 'styles.css' : current);
+  if (web) {
+    const preview=()=>{
+      const doc=new DOMParser().parseFromString(files['index.html'],'text/html');
+      const resources = {css:'text/css',js:'text/javascript',svg:'image/svg+xml',txt:'text/plain'};
+      doc.querySelectorAll('[src],[href]').forEach(el=>{
+        const attr=el.hasAttribute('src')?'src':'href', path=el.getAttribute(attr).replace(/^\.\//,'');
+        if (Object.hasOwn(files,path) && resources[path.split('.').pop()]) {
+          el.setAttribute(attr,'data:'+resources[path.split('.').pop()]+';charset=utf-8,'+encodeURIComponent(files[path]));
+        }
+      });
+      $('#projectFrame').srcdoc='<!doctype html>'+doc.documentElement.outerHTML;
+    };
+    $('#runProject').onclick=preview; preview();
+  } else if (local) {
+    const stop=()=>{clearTimeout(timer);worker?.terminate();};
+    stopPlayground=stop;
+    $('#runProject').onclick=()=>{
+      stop(); const out=$('#projectOut');out.textContent='Betöltés…';
+      worker=new Worker('language-worker.js?v=1');
+      const limit=ms=>{clearTimeout(timer);timer=setTimeout(()=>{stop();out.textContent='Lejárt a futási idő.';},ms);};
+      worker.onmessage=({data})=>{if(data.ready){out.textContent='Futás…';limit(5000);}else{out.textContent=data.result||'A program befejeződött.';stop();}};
+      worker.onerror=()=>{out.textContent='A futtatókörnyezet nem elérhető.';stop();};
+      limit(45000);worker.postMessage({language:local,code:files[names[0]],input:$('#projectInput').value});
+    };
+  }
+}
 function blocks(c,l){const list=lessonSnippets(l);return list.map((s,i)=>`<div class="code-wrap"><div class="code-head"><span>${esc(s.label||('Példakód '+(i+1)))} • ${esc(c.title)}</span><button class="copy-btn" data-copy="snippet" data-i="${i}">Másolás</button></div><pre><code>${esc(s.code)}</code></pre><a class="btn btn-outline small" href="#/playground/${c.slug}/${l.id}/${i}">Kipróbálom →</a></div><p><strong>Mikor használod, és mire jó?</strong> ${esc(s.usage || KA.snippetNotes?.[c.slug+'/'+l.id]?.[i] || l.overview)}</p>`).join('')}
 function figures(l){if(!l.figures||!l.figures.length)return '';return l.figures.map(f=>`<figure class="fig"><img src="${esc(f.src)}" alt="${esc(f.alt)}" width="${f.w||720}" height="${f.h||300}" loading="lazy"><figcaption>${esc(f.caption||f.alt)}</figcaption></figure>`).join('')}
 function lesson(slug,id){const target=movedLesson(slug+'/'+id);if(target!==slug+'/'+id){location.replace('#/lesson/'+target);return;}let c=courseOf(slug),l=c&&c.lessons.find(x=>x.id===id);if(!l){const p=KA.practice[slug]?.find(item=>item.id===id);if(p)return practice(slug,p.level,id);return notFound();}nav(slug);breadcrumb(courseTitle(c)+' / '+l.title);let k=lkey(c,l);state.last=k;save();let index=c.lessons.indexOf(l);let before=c.lessons[index-1],next=c.lessons[index+1];
-app.innerHTML=`<div class="breadcrumbs"><a href="#/courses">Tananyagok</a> / <a href="#/track/${trackOf(c)}">${esc(trackInfo(trackOf(c)).title)}</a> / <a href="#/course/${slug}">${esc(courseTitle(c))}</a> / ${esc(l.title)}</div><div class="lesson-layout"><div class="lesson-body"><article class="lesson-content"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="pill">${l.level} • ◷ ${l.minutes} perc</span><button class="btn btn-ghost small" id="bookmarkBtn">${state.bookmarks.includes(k)?'★ Könyvjelzőzve':'☆ Könyvjelző'}</button></div><h1>${esc(l.title)}</h1><p class="lead">${esc(l.overview)}</p>${l.concepts.length?'<h2>Amit értened kell</h2>':''}${l.concepts.map((s,i)=>`<div class="concept"><strong>${i+1}.</strong> ${esc(s)}</div>`).join('')}<h2>Kódpélda és értelmezés</h2>${blocks(c,l)}${figures(l)}</article><div class="lesson-bottom"><a class="btn btn-ghost" href="${before?'#/lesson/'+slug+'/'+before.id:'#/course/'+slug}">← ${before?'Előző lecke':'Kurzus'}</a><button class="btn ${state.done.includes(k)?'btn-ghost':'btn-primary'}" id="completeBtn">${state.done.includes(k)?'✓ Teljesítve • Visszavonás':'✓ Lecke teljesítve'}</button>${next?`<a class="btn btn-outline" href="#/lesson/${slug}/${next.id}">Következő →</a>`:`<a class="btn btn-outline" href="#/course/${slug}">Kurzus vége →</a>`}</div></div><aside class="lesson-side"><h3>${c.icon} ${esc(courseTitle(c))}</h3><p class="muted" style="font-size:12px;margin-top:0">${pct(c)}% kész</p>${meter(pct(c))}<div style="margin-top:13px">${c.lessons.map(x=>`<a class="lesson-link ${x.id===id?'current':''}" href="#/lesson/${slug}/${x.id}"><span class="tick ${state.done.includes(lkey(c,x))?'done':''}">${state.done.includes(lkey(c,x))?'✓':'○'}</span><span>${esc(x.title)}</span></a>`).join('')}</div></aside></div>`;
+app.innerHTML=`<div class="breadcrumbs"><a href="#/courses">Tananyagok</a> / <a href="#/track/${trackOf(c)}">${esc(trackInfo(trackOf(c)).title)}</a> / <a href="#/course/${slug}">${esc(courseTitle(c))}</a> / ${esc(l.title)}</div><div class="lesson-layout"><div class="lesson-body"><article class="lesson-content"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="pill">${l.level} • ◷ ${l.minutes} perc</span><button class="btn btn-ghost small" id="bookmarkBtn">${state.bookmarks.includes(k)?'★ Könyvjelzőzve':'☆ Könyvjelző'}</button></div><h1>${esc(l.title)}</h1><p class="lead">${esc(l.overview)}</p>${l.concepts.length?'<h2>Amit értened kell</h2>':''}${l.concepts.map((s,i)=>`<div class="concept"><strong>${i+1}.</strong> ${esc(s)}</div>`).join('')}<h2>Kódpélda és értelmezés</h2>${blocks(c,l)}${figures(l)}${projectMarkup(l,slug)}</article><div class="lesson-bottom"><a class="btn btn-ghost" href="${before?'#/lesson/'+slug+'/'+before.id:'#/course/'+slug}">← ${before?'Előző lecke':'Kurzus'}</a><button class="btn ${state.done.includes(k)?'btn-ghost':'btn-primary'}" id="completeBtn">${state.done.includes(k)?'✓ Teljesítve • Visszavonás':'✓ Lecke teljesítve'}</button>${next?`<a class="btn btn-outline" href="#/lesson/${slug}/${next.id}">Következő →</a>`:`<a class="btn btn-outline" href="#/course/${slug}">Kurzus vége →</a>`}</div></div><aside class="lesson-side"><h3>${c.icon} ${esc(courseTitle(c))}</h3><p class="muted" style="font-size:12px;margin-top:0">${pct(c)}% kész</p>${meter(pct(c))}<div style="margin-top:13px">${c.lessons.map(x=>`<a class="lesson-link ${x.id===id?'current':''}" href="#/lesson/${slug}/${x.id}"><span class="tick ${state.done.includes(lkey(c,x))?'done':''}">${state.done.includes(lkey(c,x))?'✓':'○'}</span><span>${esc(x.title)}</span></a>`).join('')}</div></aside></div>`;
+document.querySelectorAll('[data-program-file]').forEach(b=>b.onclick=()=>{
+  $('#programFileContent').textContent=Object.values(projectFor(l).files)[Number(b.dataset.programFile)];
+  document.querySelectorAll('[data-program-file]').forEach(other=>other.setAttribute('aria-pressed',String(other===b)));
+});
 $('#bookmarkBtn').addEventListener('click',()=>{state.bookmarks=state.bookmarks.includes(k)?state.bookmarks.filter(x=>x!==k):[...state.bookmarks,k];save();$('#bookmarkBtn').textContent=state.bookmarks.includes(k)?'★ Könyvjelzőzve':'☆ Könyvjelző';toast('Könyvjelző mentve')});
 $('#completeBtn').addEventListener('click',()=>{state.done=state.done.includes(k)?state.done.filter(x=>x!==k):[...state.done,k];save();toast(state.done.includes(k)?'Lecke teljesítve! 🎉':'Teljesítés visszavonva');lesson(slug,id)});
 document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',()=>{const list=(l.snippets&&l.snippets.length)?l.snippets:[{code:l.code}];copy(list[Number(b.dataset.i||0)].code)}));}
@@ -187,7 +268,12 @@ const consoleTemplates = {
 let stopPlayground = () => {};
 function playground(slug, id, index) {
   let example;
-  if (slug || id || index !== undefined) {
+  if (slug === 'linux') {
+    const cmd=linuxCommands.find(item=>item[0]===id);
+    if(!cmd || index!=='0') return notFound();
+    const setup = '#!/usr/bin/env bash\nset -eu\nmunka=$(mktemp -d)\ntrap \'rm -rf -- "$munka"\' EXIT\ncd "$munka"\nprintf "%s\\n" Anna Bori Anna > nevek.txt\n';
+    example={mode:'bash',code:setup+cmd[3]+'\n',title:'Linux · '+cmd[0],label:cmd[2],back:'#/linux'};
+  } else if (slug || id || index !== undefined) {
     const lesson = courseOf(slug)?.lessons.find(item => item.id === id);
     const snippet = lesson && /^\d+$/.test(index) && lessonSnippets(lesson)[Number(index)];
     if (!snippet) return notFound();
@@ -201,13 +287,17 @@ function playground(slug, id, index) {
   const webExample = example && ['html','css'].includes(example.mode);
   if (webExample) {
     Object.assign(drafts, {html:'', css:'', js:''});
-    if (example.mode === 'css') drafts.html = '<article class="kartya panel"><h2>Cím</h2><p>Mintaszöveg</p><button>Gomb</button></article>';
+    if (example.mode === 'css') {
+      const lesson=courseOf(slug).lessons.find(item=>item.id===id);
+      const html=projectFor(lesson).files['index.html'];
+      drafts.html=html ? html.replace('<link rel="stylesheet" href="styles.css">','') : '<article class="kartya"><h2>Cím</h2><p>Mintaszöveg</p></article>';
+    }
     drafts[example.mode] = example.code;
   }
   if (example && ['python','c'].includes(example.mode)) drafts[example.mode] = example.code;
   const initialDrafts = {...drafts};
   app.innerHTML = `<h1 class="page-title">Kódjátszótér</h1>
-    ${example ? `<p><a href="${esc(example.back)}">← Vissza a leckéhez</a></p><h2>${esc(example.title)}</h2><p>${esc(example.label || 'Példarészlet')} · A részleteket szükség szerint egészítsd ki bemenettel, importtal vagy a környező programmal.</p>` : ''}
+    ${example ? `<p><a href="${esc(example.back)}">${slug==='linux'?'← Linux-parancsok':'← Vissza a leckéhez'}</a></p><h2>${esc(example.title)}</h2><p>${esc(example.label || 'Példarészlet')} · A részleteket szükség szerint egészítsd ki bemenettel, importtal vagy a környező programmal.</p>` : ''}
     <label for="playLanguage">Nyelv</label>
     <select id="playLanguage" class="btn btn-ghost">
       <option value="web">Web (HTML, CSS, JavaScript)</option>
@@ -248,6 +338,21 @@ function playground(slug, id, index) {
       $('#playHint').textContent = 'Szerkeszd a három fájlt, majd futtasd az oldalt az elkülönített előnézetben.';
       $('#workspace').innerHTML = `<div class="editor-grid"><div class="playgrid"><section class="editor-panel"><h3>🌐 HTML</h3><textarea spellcheck="false" id="editorHtml" aria-label="HTML kód"></textarea></section><section class="editor-panel"><h3>🎨 CSS</h3><textarea spellcheck="false" id="editorCss" aria-label="CSS kód"></textarea></section><section class="editor-panel"><h3>⚡ JavaScript</h3><textarea spellcheck="false" id="editorJs" aria-label="JavaScript kód"></textarea></section></div><section class="editor-panel"><h3>👁 Élő előnézet</h3><iframe id="previewFrame" sandbox="allow-scripts" title="A HTML CSS JavaScript kód előnézete"></iframe></section></div>`;
       for (const [key,id] of Object.entries(editors)) $('#'+id).value = drafts[key];
+      const picker=document.createElement('div');picker.className='actions';
+      let selected=webExample?example.mode:'html';
+      const choose=key=>{
+        selected=key;
+        for(const [name,id] of Object.entries(editors)){
+          const panel=$('#'+id).closest('section');
+          panel.hidden=name!==key;panel.style.display=panel.hidden?'none':'';
+          picker.querySelector('[data-editor="'+name+'"]').setAttribute('aria-pressed',String(name===key));
+        }
+      };
+      for(const [name,label] of Object.entries({html:'HTML',css:'CSS',js:'JavaScript'})){
+        const button=document.createElement('button');button.textContent=label;button.dataset.editor=name;button.className='btn btn-outline';
+        button.onclick=()=>choose(name);picker.append(button);
+      }
+      const grid=$('#editorHtml').closest('.playgrid');grid.style.display='block';grid.before(picker);choose(selected);
       if (!example) run();
     } else {
       const python = language === 'python';
@@ -354,7 +459,7 @@ const seed=window.KA_AI_SEED;if(seed){window.KA_AI_SEED='';setTimeout(()=>ask(se
 function notFound(){nav('');breadcrumb('Nem található');app.innerHTML='<h1 class="page-title">Ez az oldal nem található</h1><a class="btn btn-primary" href="#/">Vissza a főoldalra</a>'}
 function copy(t){if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(()=>toast('Kód kimásolva')).catch(()=>fallbackCopy(t))}else fallbackCopy(t)}
 function fallbackCopy(t){let el=document.createElement('textarea');el.value=t;document.body.appendChild(el);el.select();try{document.execCommand('copy');toast('Kód kimásolva')}catch{toast('Jelöld ki és másold a kódot!')}el.remove()}
-function route(){stopPlayground();stopPlayground=()=>{};let parts=decodeURIComponent(location.hash.replace(/^#\/?/,'')).split('/').filter(Boolean);if(parts[0]==='lesson'&&parts[1]==='javascript'&&/^nodejs-\d+$/.test(parts[2]||'')){location.replace('#/lesson/nodejs/'+parts[2]);return}if(!parts.length)home();else if(parts[0]==='courses')catalog();else if(parts[0]==='track')trackPage(parts[1]);else if(parts[0]==='course')detail(parts[1]);else if(parts[0]==='lesson')lesson(parts[1],parts[2]);else if(parts[0]==='practice')practice(parts[1],parts[2],parts[3]);else if(parts[0]==='path')path();else if(parts[0]==='bookmarks')bookmarks();else if(parts[0]==='playground')playground(...parts.slice(1));else if(parts[0]==='ai')ai();else notFound();window.scrollTo({top:0,behavior:'instant'});$('#sidebar').classList.remove('open');}
+function route(){stopPlayground();stopPlayground=()=>{};let parts=decodeURIComponent(location.hash.replace(/^#\/?/,'')).split('/').filter(Boolean);if(parts[0]==='lesson'&&parts[1]==='javascript'&&/^nodejs-\d+$/.test(parts[2]||'')){location.replace('#/lesson/nodejs/'+parts[2]);return}if(!parts.length)home();else if(parts[0]==='courses')catalog();else if(parts[0]==='track')trackPage(parts[1]);else if(parts[0]==='course')detail(parts[1]);else if(parts[0]==='lesson')lesson(parts[1],parts[2]);else if(parts[0]==='practice')practice(parts[1],parts[2],parts[3]);else if(parts[0]==='path')path();else if(parts[0]==='bookmarks')bookmarks();else if(parts[0]==='linux')linuxPage();else if(parts[0]==='project')projectPage(parts[1],parts[2]);else if(parts[0]==='playground')playground(...parts.slice(1));else if(parts[0]==='ai')ai();else notFound();window.scrollTo({top:0,behavior:'instant'});$('#sidebar').classList.remove('open');}
 $('#menuBtn').addEventListener('click',()=>$('#sidebar').classList.toggle('open'));
 document.addEventListener('click',e=>{const a=e.target.closest('[data-ask]');if(a){e.preventDefault();window.KA_AI_SEED=a.dataset.ask;if(location.hash==='#/ai')ai();else location.hash='#/ai'}});
 document.addEventListener('click',e=>{let b=e.target.closest('[data-open-branch]');if(!b)return;e.preventDefault();trackFilter=b.dataset.openBranch;if(location.hash==='#/courses')catalog();else location.hash='#/courses';});
