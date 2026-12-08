@@ -69,7 +69,15 @@ function createPracticeLabs(select, example) {
           else el.textContent=node.getAttribute(tag==='button'?'Content':'Text') || node.textContent;
           return el;
         }
-        try {if (xml.querySelector('parsererror')) throw Error('Hibás XML.');preview.replaceChildren(convert(xml.documentElement));} catch(e){preview.textContent=e.message;}
+        try {
+          if (xml.querySelector('parsererror')) throw Error('Hibás XML.');
+          const root = xml.documentElement;
+          // WPF's Window wraps the layout; this preview renders only its content.
+          if (root.localName === 'Window' && root.children.length !== 1) {
+            throw Error('A Window előnézetéhez egyetlen tartalmi elem szükséges.');
+          }
+          preview.replaceChildren(convert(root.localName === 'Window' ? root.firstElementChild : root));
+        } catch(e) { preview.textContent = e.message; }
       };
       if (!seeded) panel.querySelector('button').click();
       return;
